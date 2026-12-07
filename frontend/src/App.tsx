@@ -1,7 +1,18 @@
+import { Navigate, Route, Routes } from "react-router";
+import ProtectedRoute from "./auth/ProtectedRoute";
+import Login from "./pages/Login";
+import Register from "./pages/Register";
+import Workspaces from "./pages/Workspaces";
+
 export default function App() {
   return (
-    <div className="flex min-h-screen items-center justify-center bg-slate-100">
-      <h1 className="text-3xl font-bold text-indigo-600">Task Portal</h1>
-    </div>
+    <Routes>
+      <Route path="/login" element={<Login />} />
+      <Route path="/register" element={<Register />} />
+      <Route element={<ProtectedRoute />}>
+        <Route path="/workspaces" element={<Workspaces />} />
+      </Route>
+      <Route path="*" element={<Navigate to="/workspaces" replace />} />
+    </Routes>
   );
 }
