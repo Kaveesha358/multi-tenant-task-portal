@@ -24,6 +24,7 @@ const updateSchema = z
     priority: z.enum(["LOW", "MEDIUM", "HIGH"]),
     dueDate: z.string().datetime().nullable(),
     assigneeId: z.string().nullable(),
+    position: z.number().int().min(0),
   })
   .partial()
   .refine((v) => Object.keys(v).length > 0, { message: "No fields to update" });

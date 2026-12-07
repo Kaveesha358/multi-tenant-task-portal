@@ -58,20 +58,57 @@ export async function addMember(workspaceId: string, email: string, role: Role) 
   return { ...user, role };
 }
 
-export async function removeMember(workspaceId: string, userId: string) {
-  const membership = await prisma.workspaceMember.findUnique({
-    where: { userId_workspaceId: { userId, workspaceId } },
-  });
-  if (!membership) throw new Error("MEMBER_NOT_FOUND");
-
-  if (membership.role === "ADMIN") {
-    const admins = await prisma.workspaceMember.count({
-      where: { workspaceId, role: "ADMIN" },
+export async function changeMemberRole(
+  workspaceId: string,
+  userId: string,
+  role: Role
+) {
+  return prisma.$transaction(async (tx) => {
+    const membership = await tx.workspaceMember.findUnique({
+      where: { userId_workspaceId: { userId, workspaceId } },
+      select: { role: true, user: { select: { id: true, email: true, name: true } } },
     });
-    if (admins <= 1) throw new Error("LAST_ADMIN");
-  }
+    if (!membership) throw new Error("MEMBER_NOT_FOUND");
 
-  await prisma.workspaceMember.delete({
-    where: { userId_workspaceId: { userId, workspaceId } },
+    // Demoting the last admin would leave nobody able to manage the workspace
+    if (membership.role === "ADMIN" && role !== "ADMIN") {
+      const admins = await tx.workspaceMember.count({
+        where: { workspaceId, role: "ADMIN" },
+      });
+      if (admins <= 1) throw new Error("LAST_ADMIN");
+    }
+
+    await tx.workspaceMember.update({
+      where: { userId_workspaceId: { userId, workspaceId } },
+      data: { role },
+    });
+
+    return { ...membership.user, role };
+  });
+}
+
+export async function removeMember(workspaceId: string, userId: string) {
+  await prisma.$transaction(async (tx) => {
+    const membership = await tx.workspaceMember.findUnique({
+      where: { userId_workspaceId: { userId, workspaceId } },
+    });
+    if (!membership) throw new Error("MEMBER_NOT_FOUND");
+
+    if (membership.role === "ADMIN") {
+      const admins = await tx.workspaceMember.count({
+        where: { workspaceId, role: "ADMIN" },
+      });
+      if (admins <= 1) throw new Error("LAST_ADMIN");
+    }
+
+    // They are leaving, so their tasks in this workspace become unassigned
+    await tx.task.updateMany({
+      where: { assigneeId: userId, project: { workspaceId } },
+      data: { assigneeId: null },
+    });
+
+    await tx.workspaceMember.delete({
+      where: { userId_workspaceId: { userId, workspaceId } },
+    });
   });
 }

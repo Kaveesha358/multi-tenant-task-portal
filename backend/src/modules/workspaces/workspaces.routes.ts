@@ -7,6 +7,7 @@ import {
   listMyWorkspaces,
   listMembers,
   addMember,
+  changeMemberRole,
   removeMember,
 } from "./workspaces.service";
 
@@ -23,15 +24,23 @@ const addMemberSchema = z.object({
   role: z.enum(["ADMIN", "MEMBER", "VIEWER"]),
 });
 
+const changeRoleSchema = z.object({
+  role: z.enum(["ADMIN", "MEMBER", "VIEWER"]),
+});
+
+function validationError(issues: { path: PropertyKey[]; message: string }[]) {
+  return {
+    errors: issues.map((i) => ({
+      field: i.path.join("."),
+      message: i.message,
+    })),
+  };
+}
+
 router.post("/", async (req, res) => {
   const parsed = createSchema.safeParse(req.body);
   if (!parsed.success) {
-    return res.status(400).json({
-      errors: parsed.error.issues.map((i) => ({
-        field: i.path.join("."),
-        message: i.message,
-      })),
-    });
+    return res.status(400).json(validationError(parsed.error.issues));
   }
 
   try {
@@ -73,12 +82,7 @@ router.post(
   async (req, res) => {
     const parsed = addMemberSchema.safeParse(req.body);
     if (!parsed.success) {
-      return res.status(400).json({
-        errors: parsed.error.issues.map((i) => ({
-          field: i.path.join("."),
-          message: i.message,
-        })),
-      });
+      return res.status(400).json(validationError(parsed.error.issues));
     }
 
     try {
@@ -91,6 +95,35 @@ router.post(
       }
       if (err instanceof Error && err.message === "ALREADY_MEMBER") {
         return res.status(409).json({ error: "Already a member" });
+      }
+      console.error(err);
+      return res.status(500).json({ error: "Something went wrong" });
+    }
+  }
+);
+
+router.patch(
+  "/:workspaceId/members/:userId",
+  requireWorkspaceRole("ADMIN"),
+  async (req, res) => {
+    const parsed = changeRoleSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json(validationError(parsed.error.issues));
+    }
+
+    try {
+      const member = await changeMemberRole(
+        res.locals.workspaceId,
+        String(req.params.userId),
+        parsed.data.role
+      );
+      return res.json(member);
+    } catch (err) {
+      if (err instanceof Error && err.message === "MEMBER_NOT_FOUND") {
+        return res.status(404).json({ error: "Member not found" });
+      }
+      if (err instanceof Error && err.message === "LAST_ADMIN") {
+        return res.status(400).json({ error: "Cannot demote the last admin" });
       }
       console.error(err);
       return res.status(500).json({ error: "Something went wrong" });
